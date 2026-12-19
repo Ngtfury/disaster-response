@@ -7,7 +7,8 @@ import {
   ShieldCheck, 
   Database, 
   BookOpen, 
-  Layers
+  Layers,
+  BrainCircuit
 } from 'lucide-react';
 import { ResearchDocModal } from '@/components/modals/ResearchDocModal';
 
@@ -50,6 +51,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: '4. Explanation Trust Check',
       icon: ShieldCheck,
       desc: 'Perturbation & Faithfulness'
+    },
+    {
+      id: 'explainable-ai',
+      label: '5. Explainable AI',
+      icon: BrainCircuit,
+      desc: 'Why This Prediction?'
     }
   ];
 

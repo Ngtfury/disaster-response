@@ -25,7 +25,7 @@ import {
   Check,
   FolderOpen
 } from 'lucide-react';
-import { HUMANITARIAN_TAXONOMY } from '@/data/mockData';
+import { HUMANITARIAN_TAXONOMY, analyzeTweetLocally } from '@/data/mockData';
 import { DisasterTweet, DisasterCategory, SeverityLevel } from '@/types';
 
 interface DatasetWorkspaceProps {
@@ -167,17 +167,31 @@ export const DatasetWorkspace: React.FC<DatasetWorkspaceProps> = ({
       header: true,
       skipEmptyLines: true,
       complete: (results) => {
-        const parsed = (results.data as any[]).map((row, idx) => ({
-          id: row.id || idx + 1,
-          text: row.text || row.clean_text || row.tweet || row.message || '',
-          disasterType: (row.disaster_type || row.category || 'Other') as DisasterCategory,
-          severityLevel: (row.severity_level || row.severity || 'L0') as SeverityLevel,
-          urgencyLabel: row.urgency_label || row.urgency || 'Informational',
-          eventName: row.event_name || row.disaster || 'Uploaded Corpus',
-          keyword: row.keyword || '',
-          location: row.location || '',
-          isDisaster: row.is_disaster === '1' || row.is_disaster === 1 || row.target === '1'
-        })).filter(t => t.text.length > 5);
+        const parsed = (results.data as Record<string, unknown>[]).map((row, idx) => {
+          const text = String(row.text || row.clean_text || row.tweet || row.message || '');
+          const hasLabel = Boolean(row.disaster_type || row.category);
+          const hasSeverity = Boolean(row.severity_level || row.severity);
+          const predicted = (!hasLabel || !hasSeverity) && text.length > 5
+            ? analyzeTweetLocally(text, 'dhv')
+            : null;
+          const disasterType = (row.disaster_type || row.category || predicted?.disasterType || 'Other') as DisasterCategory;
+          const severityLevel = (row.severity_level || row.severity || predicted?.severityLevel || 'L0') as SeverityLevel;
+          const urgencyLabel = String(row.urgency_label || row.urgency || predicted?.urgencyLabel || 'Informational');
+
+          return {
+            id: (row.id as string | number) || idx + 1,
+            text,
+            disasterType,
+            severityLevel,
+            urgencyLabel,
+            eventName: String(row.event_name || row.disaster || 'Uploaded Corpus'),
+            keyword: String(row.keyword || ''),
+            location: String(row.location || ''),
+            isDisaster: row.is_disaster !== undefined || row.target !== undefined
+              ? (row.is_disaster === '1' || row.is_disaster === 1 || row.target === '1')
+              : disasterType !== 'Non-Disaster'
+          };
+        }).filter(t => t.text.length > 5);
 
         setTweets(parsed);
         onUpdateDatasetCount(parsed.length);

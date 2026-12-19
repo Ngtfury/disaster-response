@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Disaster Tweet AI Explainer | Crisis Informatics & XAI Evaluation",
+  title: "Disaster Tweet AI Explainer | Crisis Informatics & Explainable AI Evaluation",
   description: "Interactive Disaster-Holdout Validation (DHV), Token Attribution, and Faithfulness Evaluation for Crisis Tweet Classification.",
 };
 
