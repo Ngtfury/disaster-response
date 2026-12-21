@@ -2,6 +2,40 @@ export type DisasterCategory = 'Flood' | 'Hurricane' | 'Wildfire' | 'Earthquake'
 
 export type SeverityLevel = 'L0' | 'L1' | 'L2' | 'L3';
 
+export type AssistanceCategory =
+  | 'Medical Assistance'
+  | 'Rescue'
+  | 'Food'
+  | 'Water'
+  | 'Shelter'
+  | 'Transportation';
+
+export interface AssistanceNeed {
+  category: AssistanceCategory;
+  label: string;
+  confidence: number; // 0..100
+  matchedKeywords: string[];
+  action: string;
+  priority: 'Immediate' | 'High' | 'Medium';
+}
+
+export interface UncertaintyAssessment {
+  isUncertain: boolean;
+  status: 'confident' | 'human_verification_required';
+  statusLabel: string;
+  topClass: string;
+  topProbability: number; // 0..100
+  runnerUpProbability: number; // 0..100
+  decisionMargin: number; // topProbability - runnerUpProbability
+  entropyBits: number; // Shannon entropy in bits
+  normalizedEntropy: number; // 0..1 (H / log2(K))
+  confidenceThreshold: number; // % threshold (default 60)
+  entropyThreshold: number; // normalized entropy threshold (default 0.65)
+  marginThreshold: number; // % margin threshold (default 15)
+  reasons: string[];
+  recommendation: string;
+}
+
 export type SplitRegime = 'random' | 'dhv';
 
 export interface AttributionToken {
@@ -48,6 +82,8 @@ export interface PredictionResult {
   }[];
   generalizabilityScore: number;
   dhvPenalty: number;
+  assistanceNeeds?: AssistanceNeed[];
+  uncertainty?: UncertaintyAssessment;
 }
 
 export interface ModelBenchmark {

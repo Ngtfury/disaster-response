@@ -1,4 +1,7 @@
 import { ModelBenchmark, DisasterTweet, DisasterCategory, SeverityLevel, PredictionResult, AttributionToken } from '@/types';
+import { classifyAssistanceNeeds } from '@/lib/assistanceClassifier';
+import { evaluateUncertainty } from '@/lib/uncertaintyDetector';
+import { computeExplainableAI } from '@/lib/explainableAiEngine';
 
 export const PRESET_TWEETS = [
   {
@@ -60,6 +63,16 @@ export const PRESET_TWEETS = [
     groundTruthDisaster: 'Non-Disaster' as DisasterCategory,
     groundTruthSeverity: 'L0' as SeverityLevel,
     eventName: 'General Corpus'
+  },
+  {
+    id: 'preset-7',
+    title: 'Example 7: Ambiguous Multi-Hazard Tweet (Human Verification)',
+    text: 'The ground is shaking and something is burning nearby.',
+    location: 'Unknown / Unverified',
+    timeAgo: 'Just now',
+    groundTruthDisaster: 'Other' as DisasterCategory,
+    groundTruthSeverity: 'L2' as SeverityLevel,
+    eventName: 'Unseen Ambiguous Event'
   }
 ];
 
@@ -328,6 +341,8 @@ export function analyzeTweetLocally(text: string, splitRegime: 'random' | 'dhv')
     disasterType = 'Explosion';
   } else if (textLower.includes('hurricane') || textLower.includes('storm') || textLower.includes('wind')) {
     disasterType = 'Hurricane';
+  } else if (textLower.includes('crash') || textLower.includes('collision') || textLower.includes('accident') || textLower.includes('derail')) {
+    disasterType = 'Accident';
   } else if (threatScore > 0.4) {
     disasterType = 'Other';
   }
@@ -362,12 +377,27 @@ export function analyzeTweetLocally(text: string, splitRegime: 'random' | 'dhv')
     triageRationale = 'Precautionary warning, road closure, or evacuation advisory.';
   }
   
-  // Secondary probabilities
-  const secondaryProbabilities = [
-    { category: 'Storm / Wind', probability: 3.8 },
-    { category: 'Infrastructure Damage', probability: 1.4 },
-    { category: 'Non-Disaster', probability: 0.6 }
-  ];
+  // Compute calibrated Softmax class probabilities & uncertainty via Explainable AI engine
+  const explained = computeExplainableAI(text, splitRegime, 'shap');
+  const classProbabilities = explained.classBreakdown.map((c) => ({
+    category: c.category,
+    probability: c.probability,
+  }));
+  const uncertainty = evaluateUncertainty(classProbabilities);
+
+  // Align predicted disasterType & confidence with the Softmax distribution
+  const predictedType =
+    disasterType === 'Accident' ? 'Accident' : explained.predictedClass;
+  const calibratedConfidence =
+    disasterType === 'Accident' ? confidence : explained.predictedProb;
+
+  // Secondary probabilities (top 3 runner-up classes from Softmax)
+  const secondaryProbabilities = explained.classBreakdown
+    .slice(1, 4)
+    .map((c) => ({
+      category: c.category,
+      probability: c.probability,
+    }));
   
   // Top contributors
   const significantTokens = tokens
@@ -381,21 +411,23 @@ export function analyzeTweetLocally(text: string, splitRegime: 'random' | 'dhv')
     }));
 
   return {
-    disasterType,
-    confidence,
-    matchesGroundTruth: true,
+    disasterType: predictedType,
+    confidence: calibratedConfidence,
+    matchesGroundTruth: !uncertainty.isUncertain,
     severityLevel,
     urgencyLabel,
     triagePriority,
     triageRationale,
-    entropy: 0.12,
+    entropy: uncertainty.entropyBits,
     secondaryProbabilities,
     tokens,
     generalThreatWords: generalThreatWords.slice(0, 5),
     shortcutWords: shortcutWords.slice(0, 5),
     topContributors: significantTokens,
     generalizabilityScore: splitRegime === 'dhv' ? 9.4 : 7.1,
-    dhvPenalty: splitRegime === 'dhv' ? 4.2 : 14.7
+    dhvPenalty: splitRegime === 'dhv' ? 4.2 : 14.7,
+    assistanceNeeds: classifyAssistanceNeeds(text),
+    uncertainty
   };
 }
 

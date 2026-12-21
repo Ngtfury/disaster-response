@@ -12,17 +12,29 @@ import {
   Copy,
   Check,
   Download,
-  Share2
+  Share2,
+  BrainCircuit,
+  Stethoscope,
+  LifeBuoy,
+  Utensils,
+  Droplets,
+  Home as HomeIcon,
+  Truck,
+  ShieldAlert
 } from 'lucide-react';
 import { PRESET_TWEETS, analyzeTweetLocally } from '@/data/mockData';
-import { PredictionResult, SplitRegime } from '@/types';
+import { ASSISTANCE_CATEGORIES } from '@/lib/assistanceClassifier';
+import { DEFAULT_UNCERTAINTY_THRESHOLDS, evaluateUncertainty } from '@/lib/uncertaintyDetector';
+import { AssistanceCategory, PredictionResult, SplitRegime } from '@/types';
 
 interface AnalyzeTweetWorkspaceProps {
   initialTweetText?: string;
+  onExplainTweet?: (text: string) => void;
 }
 
 export const AnalyzeTweetWorkspace: React.FC<AnalyzeTweetWorkspaceProps> = ({
-  initialTweetText
+  initialTweetText,
+  onExplainTweet
 }) => {
   const [selectedPresetId, setSelectedPresetId] = useState<string>(PRESET_TWEETS[0].id);
   const [tweetText, setTweetText] = useState<string>(
@@ -33,6 +45,9 @@ export const AnalyzeTweetWorkspace: React.FC<AnalyzeTweetWorkspaceProps> = ({
   const [activeTokenTooltip, setActiveTokenTooltip] = useState<string | null>(null);
   const [isCopied, setIsCopied] = useState<boolean>(false);
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
+  const [confidenceThreshold, setConfidenceThreshold] = useState<number>(
+    DEFAULT_UNCERTAINTY_THRESHOLDS.confidenceThreshold
+  );
 
   // Analysis result state
   const [result, setResult] = useState<PredictionResult>(() => 
@@ -63,15 +78,19 @@ export const AnalyzeTweetWorkspace: React.FC<AnalyzeTweetWorkspaceProps> = ({
 
   const handleToggleMethod = (method: 'shap' | 'ig') => {
     setAttributionMethod(method);
-    // When switching to IG, adjust weights slightly to show gradient path integration vs Shapley values
-    setResult(prev => ({
-      ...prev,
-      tokens: prev.tokens.map(t => ({
-        ...t,
-        score: method === 'ig' ? parseFloat((t.score * 0.92).toFixed(2)) : t.score,
-        tooltip: method === 'ig' ? `Integrated Gradient: +${(t.score * 0.92).toFixed(2)}` : t.tooltip
-      }))
-    }));
+    const base = analyzeTweetLocally(tweetText, splitRegime);
+    setResult(
+      method === 'ig'
+        ? {
+            ...base,
+            tokens: base.tokens.map(t => ({
+              ...t,
+              score: parseFloat((t.score * 0.92).toFixed(2)),
+              tooltip: t.score > 0 ? `Integrated Gradient: +${(t.score * 0.92).toFixed(2)}` : undefined
+            }))
+          }
+        : base
+    );
   };
 
   const handleCopyText = () => {
@@ -106,7 +125,26 @@ export const AnalyzeTweetWorkspace: React.FC<AnalyzeTweetWorkspaceProps> = ({
       generalCrisisWords: result.generalThreatWords,
       locationShortcuts: result.shortcutWords,
       generalizabilityScore: result.generalizabilityScore,
-      dhvGeneralizationPenalty: result.dhvPenalty
+      dhvGeneralizationPenalty: result.dhvPenalty,
+      assistanceRequired: (result.assistanceNeeds || []).map(need => ({
+        category: need.category,
+        label: need.label,
+        priority: need.priority,
+        confidencePercent: need.confidence,
+        matchedKeywords: need.matchedKeywords,
+        recommendedAction: need.action
+      })),
+      predictionUncertainty: {
+        status: uncertainty.statusLabel,
+        isUncertain: uncertainty.isUncertain,
+        topProbabilityPercent: uncertainty.topProbability,
+        confidenceThresholdPercent: uncertainty.confidenceThreshold,
+        entropyBits: uncertainty.entropyBits,
+        normalizedEntropy: uncertainty.normalizedEntropy,
+        decisionMarginPercent: uncertainty.decisionMargin,
+        reasons: uncertainty.reasons,
+        recommendation: uncertainty.recommendation
+      }
     };
 
     const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(report, null, 2));
@@ -119,6 +157,17 @@ export const AnalyzeTweetWorkspace: React.FC<AnalyzeTweetWorkspaceProps> = ({
   };
 
   const currentPreset = PRESET_TWEETS.find(p => p.id === selectedPresetId);
+
+  // Re-evaluate uncertainty against the operator's adjustable confidence threshold
+  const allClassProbs = [
+    { category: result.disasterType, probability: result.confidence },
+    ...result.secondaryProbabilities,
+  ];
+  const uncertainty = evaluateUncertainty(allClassProbs, {
+    confidenceThreshold,
+    entropyThreshold: DEFAULT_UNCERTAINTY_THRESHOLDS.entropyThreshold,
+    marginThreshold: DEFAULT_UNCERTAINTY_THRESHOLDS.marginThreshold,
+  });
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-16">
@@ -289,40 +338,58 @@ export const AnalyzeTweetWorkspace: React.FC<AnalyzeTweetWorkspaceProps> = ({
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-2">
           {/* Card 1: Primary Disaster Type */}
-          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-4">
+          <div className={`bg-white rounded-2xl border shadow-xs p-5 space-y-4 ${
+            uncertainty.isUncertain ? 'border-amber-300 ring-1 ring-amber-200' : 'border-slate-200/90'
+          }`}>
             <div className="flex items-start justify-between">
               <div>
                 <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
                   Primary Disaster Type
                 </p>
                 <div className="flex items-center space-x-2.5 mt-1">
-                  <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
-                    <Layers className="w-4 h-4" />
+                  <div className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold ${
+                    uncertainty.isUncertain ? 'bg-amber-50 text-amber-600' : 'bg-blue-50 text-blue-600'
+                  }`}>
+                    {uncertainty.isUncertain ? <ShieldAlert className="w-4 h-4" /> : <Layers className="w-4 h-4" />}
                   </div>
                   <h4 className="text-xl font-bold text-slate-900">
-                    Predicted: {result.disasterType}
+                    {uncertainty.isUncertain ? `Uncertain (${result.disasterType})` : `Predicted: ${result.disasterType}`}
                   </h4>
                 </div>
               </div>
 
-              {result.matchesGroundTruth && (
-                <span className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-medium">
-                  <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                  <span>Matches Ground Truth</span>
+              {uncertainty.isUncertain ? (
+                <span className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-300 text-[11px] font-bold shrink-0">
+                  <ShieldAlert className="w-3 h-3 text-amber-600" />
+                  <span>Human Verification Required</span>
                 </span>
-              )}
+              ) : result.matchesGroundTruth ? (
+                <span className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-medium shrink-0">
+                  <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                  <span>Confident Prediction</span>
+                </span>
+              ) : null}
             </div>
 
             {/* Confidence Progress Meter */}
             <div className="space-y-1.5">
               <div className="flex justify-between text-xs font-medium">
-                <span className="text-slate-500">Certainty Level</span>
-                <span className="text-blue-700 font-semibold">{result.confidence}% Confidence</span>
+                <span className="text-slate-500">Certainty Level (Entropy: {uncertainty.normalizedEntropy.toFixed(2)})</span>
+                <span className={`font-semibold ${uncertainty.isUncertain ? 'text-amber-700' : 'text-blue-700'}`}>
+                  {result.confidence}% Confidence
+                </span>
               </div>
-              <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+              <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden relative">
                 <div 
-                  className="h-full bg-blue-600 rounded-full transition-all duration-500"
+                  className={`h-full rounded-full transition-all duration-500 ${
+                    uncertainty.isUncertain ? 'bg-amber-500' : 'bg-blue-600'
+                  }`}
                   style={{ width: `${Math.min(100, result.confidence)}%` }}
+                />
+                <div
+                  className="absolute top-0 bottom-0 w-0.5 bg-slate-700/70"
+                  style={{ left: `${confidenceThreshold}%` }}
+                  title={`Threshold: ${confidenceThreshold}%`}
                 />
               </div>
             </div>
@@ -393,6 +460,192 @@ export const AnalyzeTweetWorkspace: React.FC<AnalyzeTweetWorkspaceProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Prediction Uncertainty Detection & Human Verification Gate */}
+        <div
+          className={`rounded-2xl border p-5 space-y-4 mt-4 ${
+            uncertainty.isUncertain
+              ? 'bg-amber-50/70 border-amber-300'
+              : 'bg-white border-slate-200/90 shadow-xs'
+          }`}
+        >
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="flex items-start space-x-3">
+              <div
+                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                  uncertainty.isUncertain
+                    ? 'bg-amber-500 text-white shadow-xs'
+                    : 'bg-emerald-50 text-emerald-600 border border-emerald-200'
+                }`}
+              >
+                {uncertainty.isUncertain ? (
+                  <ShieldAlert className="w-5 h-5" />
+                ) : (
+                  <CheckCircle2 className="w-5 h-5" />
+                )}
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Prediction Uncertainty Detection • Softmax &amp; Entropy Gate
+                </p>
+                <h4
+                  className={`text-base font-bold ${
+                    uncertainty.isUncertain ? 'text-amber-950' : 'text-slate-900'
+                  }`}
+                >
+                  {uncertainty.statusLabel}
+                </h4>
+                <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                  {uncertainty.recommendation}
+                </p>
+              </div>
+            </div>
+
+            {/* Adjustable Confidence Threshold */}
+            <div className="bg-white/90 rounded-xl border border-slate-200 px-3.5 py-2.5 min-w-[210px] shrink-0 space-y-1">
+              <div className="flex items-center justify-between text-[11px] font-semibold">
+                <span className="text-slate-600">Confidence Threshold</span>
+                <span className="font-mono text-blue-700">{confidenceThreshold}%</span>
+              </div>
+              <input
+                type="range"
+                min={35}
+                max={90}
+                step={5}
+                value={confidenceThreshold}
+                onChange={(e) => setConfidenceThreshold(parseInt(e.target.value, 10))}
+                className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
+              />
+              <div className="flex justify-between text-[10px] text-slate-400 font-mono">
+                <span>Entropy: {uncertainty.entropyBits.toFixed(2)} bits</span>
+                <span>Margin: +{uncertainty.decisionMargin.toFixed(1)}%</span>
+              </div>
+            </div>
+          </div>
+
+          {uncertainty.reasons.length > 0 && (
+            <ul className="space-y-1 pl-12 text-xs text-amber-900 list-disc">
+              {uncertainty.reasons.map((reason, idx) => (
+                <li key={idx}>{reason}</li>
+              ))}
+            </ul>
+          )}
+
+          {/* Softmax Probability Distribution */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-200/70">
+            {allClassProbs.map((item, idx) => (
+              <div key={`${item.category}-${idx}`} className="bg-white rounded-xl border border-slate-200/80 p-3 space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-slate-700 truncate">{item.category}</span>
+                  <span className="font-mono font-bold text-slate-900">{item.probability.toFixed(1)}%</span>
+                </div>
+                <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                  <div
+                    className={`h-full rounded-full ${
+                      idx === 0 && uncertainty.isUncertain
+                        ? 'bg-amber-500'
+                        : idx === 0
+                          ? 'bg-blue-600'
+                          : 'bg-slate-400'
+                    }`}
+                    style={{ width: `${Math.min(100, item.probability)}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Assistance Required (Multi-Label Humanitarian Request Classification) */}
+        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-4 mt-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                Assistance Required • Multi-Label Classification
+              </p>
+              <h4 className="text-base font-bold text-slate-900 mt-0.5">
+                {result.assistanceNeeds && result.assistanceNeeds.length > 0
+                  ? `${result.assistanceNeeds.length} Humanitarian Request${result.assistanceNeeds.length > 1 ? 's' : ''} Detected`
+                  : 'No Specific Assistance Requests Detected'}
+              </h4>
+            </div>
+            <span className="text-[11px] font-medium text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full border border-slate-200/80 self-start sm:self-auto">
+              CrisisNLP-style 6-Category Request Mapper
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {ASSISTANCE_CATEGORIES.map((category: AssistanceCategory) => {
+              const matched = result.assistanceNeeds?.find((n) => n.category === category);
+              const Icon =
+                category === 'Medical Assistance'
+                  ? Stethoscope
+                  : category === 'Rescue'
+                    ? LifeBuoy
+                    : category === 'Food'
+                      ? Utensils
+                      : category === 'Water'
+                        ? Droplets
+                        : category === 'Shelter'
+                          ? HomeIcon
+                          : Truck;
+
+              const priorityStyle =
+                matched?.priority === 'Immediate'
+                  ? 'bg-rose-50 text-rose-700 border-rose-200'
+                  : matched?.priority === 'High'
+                    ? 'bg-orange-50 text-orange-700 border-orange-200'
+                    : 'bg-amber-50 text-amber-700 border-amber-200';
+
+              return (
+                <div
+                  key={category}
+                  className={`p-3.5 rounded-xl border transition-all ${
+                    matched
+                      ? 'bg-blue-50/40 border-blue-200 shadow-xs'
+                      : 'bg-slate-50/60 border-slate-200/70 opacity-60'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center space-x-2 min-w-0">
+                      <div
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                          matched ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-500'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-slate-900 truncate">{category}</p>
+                        <p className="text-[10px] text-slate-500 truncate">
+                          {matched ? matched.label : 'Not detected'}
+                        </p>
+                      </div>
+                    </div>
+
+                    {matched ? (
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${priorityStyle}`}>
+                        {matched.confidence}%
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-medium text-slate-400 shrink-0">—</span>
+                    )}
+                  </div>
+
+                  {matched && (
+                    <div className="mt-2.5 pt-2 border-t border-blue-100 space-y-1">
+                      <p className="text-[10px] text-slate-600">
+                        <span className="font-semibold text-slate-700">Matched:</span>{' '}
+                        <span className="font-mono text-blue-700">{matched.matchedKeywords.join(', ')}</span>
+                      </p>
+                      <p className="text-[10px] text-slate-500">{matched.action}</p>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
       </section>
 
       {/* SECTION 03: Why Did the AI Predict This? */}
@@ -413,27 +666,38 @@ export const AnalyzeTweetWorkspace: React.FC<AnalyzeTweetWorkspaceProps> = ({
           </div>
 
           {/* Explainability Method Pills */}
-          <div className="flex items-center space-x-1 bg-slate-100 p-1 rounded-xl border border-slate-200/80">
-            <button
-              onClick={() => handleToggleMethod('shap')}
-              className={`px-3 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
-                attributionMethod === 'shap'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              SHAP Values (Token Attribution)
-            </button>
-            <button
-              onClick={() => handleToggleMethod('ig')}
-              className={`px-3 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
-                attributionMethod === 'ig'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Integrated Gradients
-            </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {onExplainTweet && (
+              <button
+                onClick={() => onExplainTweet(tweetText)}
+                className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-blue-700 text-white text-xs font-semibold transition-colors shadow-xs cursor-pointer"
+              >
+                <BrainCircuit className="w-3.5 h-3.5" />
+                <span>Explainable AI: Why?</span>
+              </button>
+            )}
+            <div className="flex items-center space-x-1 bg-slate-100 p-1 rounded-xl border border-slate-200/80">
+              <button
+                onClick={() => handleToggleMethod('shap')}
+                className={`px-3 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                  attributionMethod === 'shap'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                SHAP Values (Token Attribution)
+              </button>
+              <button
+                onClick={() => handleToggleMethod('ig')}
+                className={`px-3 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                  attributionMethod === 'ig'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Integrated Gradients
+              </button>
+            </div>
           </div>
         </div>
 

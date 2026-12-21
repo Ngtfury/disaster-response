@@ -7,12 +7,14 @@ import { AnalyzeTweetWorkspace } from '@/components/workspaces/AnalyzeTweetWorks
 import { ModelComparisonWorkspace } from '@/components/workspaces/ModelComparisonWorkspace';
 import { ExplanationTrustWorkspace } from '@/components/workspaces/ExplanationTrustWorkspace';
 import { DatasetWorkspace } from '@/components/workspaces/DatasetWorkspace';
+import { ExplainableAIWorkspace } from '@/components/workspaces/ExplainableAIWorkspace';
 import { AlertCircle, ArrowRight, Upload } from 'lucide-react';
 
 export default function Home() {
   // Starts on dataset upload on initial localhost load, without preloaded data
   const [activeWorkspace, setActiveWorkspace] = useState<string>('dataset');
   const [selectedTweetForAnalysis, setSelectedTweetForAnalysis] = useState<string | undefined>(undefined);
+  const [selectedTweetForExplanation, setSelectedTweetForExplanation] = useState<string | undefined>(undefined);
   const [datasetCount, setDatasetCount] = useState<number>(0);
   const [isDatasetLoaded, setIsDatasetLoaded] = useState<boolean>(false);
 
@@ -26,6 +28,8 @@ export default function Home() {
         return 'Workspace 03 • Model Comparison & Benchmark';
       case 'trust':
         return 'Workspace 04 • Explanation Trust Check';
+      case 'explainable-ai':
+        return 'Workspace 05 • Explainable AI Reasoning Studio';
       default:
         return 'Workspace';
     }
@@ -34,6 +38,11 @@ export default function Home() {
   const handleSelectTweetForAnalysis = (text: string) => {
     setSelectedTweetForAnalysis(text);
     setActiveWorkspace('analyze');
+  };
+
+  const handleExplainTweet = (text: string) => {
+    setSelectedTweetForExplanation(text);
+    setActiveWorkspace('explainable-ai');
   };
 
   return (
@@ -83,7 +92,8 @@ export default function Home() {
           {activeWorkspace === 'analyze' && (
             <AnalyzeTweetWorkspace 
               key={selectedTweetForAnalysis || 'default'}
-              initialTweetText={selectedTweetForAnalysis} 
+              initialTweetText={selectedTweetForAnalysis}
+              onExplainTweet={handleExplainTweet}
             />
           )}
 
@@ -93,6 +103,13 @@ export default function Home() {
 
           {activeWorkspace === 'trust' && (
             <ExplanationTrustWorkspace />
+          )}
+
+          {activeWorkspace === 'explainable-ai' && (
+            <ExplainableAIWorkspace
+              key={selectedTweetForExplanation || 'default-explainable-ai'}
+              initialTweetText={selectedTweetForExplanation}
+            />
           )}
         </main>
       </div>
